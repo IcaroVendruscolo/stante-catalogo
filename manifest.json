@@ -8,12 +8,12 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "stante-194.png",
+      "src": "img/icons/stante-194.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "Stante512.png",
+      "src": "img/icons/Stante512.png",
       "sizes": "512x512",
       "type": "image/png"
     }

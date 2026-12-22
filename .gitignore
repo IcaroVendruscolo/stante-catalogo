@@ -1,0 +1,13 @@
+# Dependências Node (caso adicionadas no futuro)
+node_modules/
+
+# Arquivos de design pesados (excedem o limite de 100 MB do GitHub)
+mockups/*.psd
+*.psd
+
+# Arquivos temporários do sistema operacional e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
