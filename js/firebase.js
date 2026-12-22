@@ -96,6 +96,52 @@ function populateGuestWhatsNew() {
     });
 }
 
+function populateGuestNews() {
+    const list = document.getElementById('guestNewsList');
+    if (!list || typeof newsPosts === 'undefined' || !Array.isArray(newsPosts)) return;
+
+    list.innerHTML = '';
+    newsPosts.forEach(post => {
+        const card = document.createElement('article');
+        card.className = 'guest-blog-card';
+        card.onclick = () => window.openNewsReader(post);
+        card.innerHTML = `
+            <div class="guest-blog-thumb">
+                <img src="${post.image}" alt="${post.title}" loading="lazy">
+            </div>
+            <div class="guest-blog-content">
+                <span class="guest-blog-date">${post.date}</span>
+                <h3 class="guest-blog-title">${post.title}</h3>
+                <p class="guest-blog-excerpt">${post.excerpt} <span class="guest-blog-readmore">LEIA MAIS</span></p>
+            </div>
+        `;
+        list.appendChild(card);
+    });
+}
+
+window.openNewsReader = function(post) {
+    const modal = document.getElementById('newsReaderModal');
+    if (!modal || !post) return;
+    document.getElementById('newsReaderImg').src = post.image;
+    document.getElementById('newsReaderDate').textContent = post.date;
+    document.getElementById('newsReaderTitle').textContent = post.title;
+    document.getElementById('newsReaderContent').textContent = post.content;
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+};
+
+window.closeNewsReader = function() {
+    const modal = document.getElementById('newsReaderModal');
+    if (modal) modal.style.display = 'none';
+    if (!window.loggedUser) document.body.style.overflow = 'auto';
+};
+
+document.getElementById('newsReaderModal')?.addEventListener('click', (e) => {
+    if (e.target === document.getElementById('newsReaderModal')) {
+        window.closeNewsReader();
+    }
+});
+
 function showGuestHome() {
     const guestScreen = document.getElementById('guestHomeScreen');
     if (guestScreen) guestScreen.style.display = 'block';
@@ -110,6 +156,7 @@ function showGuestHome() {
 
     document.body.style.overflow = 'auto';
     populateGuestWhatsNew();
+    populateGuestNews();
 }
 
 function showLoggedInApp(profileData) {
@@ -602,7 +649,7 @@ function injectRatings(movieId) {
     const fakeImdb = movie.imdb || ((movieId % 3) + 6 + (movieId % 10) / 10).toFixed(1);
     const fakeRt = movie.rt || (60 + (movieId % 40)) + '%';
 
-    document.getElementById('modalImdb').textContent = `⭐ ${fakeImdb}`;
+    document.getElementById('modalImdb').textContent = `${fakeImdb}`;
     document.getElementById('modalRt').textContent = `${fakeRt}`;
 }
 
@@ -706,6 +753,48 @@ window.toggleWatched = async function(movieId, wrapperEl, btnEl) {
     }
 };
 
+window.toggleModalWatched = async function() {
+    if (!window.loggedUser || !currentOpenMovieId) return;
+    const userRef = doc(db, "users", window.loggedUser.uid);
+    const watchedArray = window.loggedUser.watched || [];
+    const btn = document.getElementById('modalWatchedBtn');
+
+    if (watchedArray.includes(currentOpenMovieId)) {
+        await updateDoc(userRef, { watched: arrayRemove(currentOpenMovieId) });
+        window.loggedUser.watched = watchedArray.filter(id => id !== currentOpenMovieId);
+        if (btn) {
+            btn.classList.remove('active');
+            btn.textContent = 'Assistido';
+        }
+    } else {
+        await updateDoc(userRef, { watched: arrayUnion(currentOpenMovieId) });
+        window.loggedUser.watched = [...watchedArray, currentOpenMovieId];
+        if (btn) {
+            btn.classList.add('active');
+            btn.textContent = '✓ Assistido';
+        }
+    }
+
+    if (typeof window.renderCatalog === 'function' && window.movies) {
+        window.renderCatalog(window.movies);
+    }
+};
+
+function formatReviewDate(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    return `${d.getDate()} de ${months[d.getMonth()]} de ${d.getFullYear()}`;
+}
+
+function escapeHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
 // ==========================================
 // 7. MODAL DO FILME E COMENTÁRIOS
 // ==========================================
@@ -715,14 +804,20 @@ window.toggleTrailer = function() {
     const hero = document.getElementById('modalHero');
     const playBtn = document.getElementById('modalPlayBtn');
     const movie = window.movies.find(m => m.id === currentOpenMovieId);
-    if (!movie || !movie.trailer) return;
+    if (!movie) return;
+
+    if (!movie.trailer) {
+        const q = encodeURIComponent(`${movie.title} ${movie.year} trailer`);
+        window.open(`https://www.youtube.com/results?search_query=${q}`, '_blank', 'noopener');
+        return;
+    }
 
     if (trailerActive) {
         const frame = hero.querySelector('.modal-trailer-frame');
         if (frame) frame.remove();
         trailerActive = false;
         playBtn.classList.remove('playing');
-        playBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> Trailer`;
+        playBtn.innerHTML = `<span class="modal-v2-play-circle"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg></span> Trailer`;
     } else {
         const frame = document.createElement('iframe');
         frame.className = 'modal-trailer-frame';
@@ -732,7 +827,7 @@ window.toggleTrailer = function() {
         hero.appendChild(frame);
         trailerActive = true;
         playBtn.classList.add('playing');
-        playBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Fechar`;
+        playBtn.innerHTML = `<span class="modal-v2-play-circle">×</span> Fechar`;
     }
 };
 
@@ -744,27 +839,40 @@ window.openModal = function(movie) {
     const oldFrame = document.querySelector('.modal-trailer-frame');
     if (oldFrame) oldFrame.remove();
 
+    // Retângulo maior na esquerda: capa/poster vertical do filme
     const heroImg = document.getElementById('modalHeroImg');
-    heroImg.src = movie.heroImage || movie.poster;
+    heroImg.src = movie.poster || movie.heroImage;
+    heroImg.alt = movie.title;
 
+    // Botão Assistido
+    const watchedBtn = document.getElementById('modalWatchedBtn');
+    const isWatched = (window.loggedUser?.watched || []).includes(movie.id);
+    if (watchedBtn) {
+        watchedBtn.classList.toggle('active', isWatched);
+        watchedBtn.textContent = isWatched ? '✓ Assistido' : 'Assistido';
+    }
+
+    // Botão Trailer (sempre presente conforme wireframe)
     const playBtn = document.getElementById('modalPlayBtn');
     playBtn.classList.remove('playing');
-    playBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> Trailer`;
-    playBtn.style.display = movie.trailer ? 'flex' : 'none';
+    playBtn.innerHTML = `<span class="modal-v2-play-circle"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg></span> Trailer`;
 
+    // Dados textuais
     document.getElementById('modalTitle').textContent = movie.title;
     document.getElementById('modalYear').textContent = movie.year;
     document.getElementById('modalCategory').textContent = Array.isArray(movie.category) ? movie.category.join(', ') : movie.category;
     document.getElementById('modalDesc').textContent = movie.synopsis;
     document.getElementById('modalDirector').textContent = movie.director;
     document.getElementById('modalCast').textContent = movie.cast;
-    document.getElementById('modalLocation').textContent = `📍 ${movie.location}`;
+    document.getElementById('modalLocation').textContent = movie.location;
 
     injectRatings(movie.id);
 
+    // Minha Lista
     let myListArray = window.loggedUser?.myList || [];
     document.getElementById('myListIcon').textContent = myListArray.includes(movie.id) ? '✓' : '+';
 
+    // Seleção de filmes (cards sobrepostos com sombra; vazio se não fizer parte de nenhuma coleção)
     const relatedSection = document.getElementById('modalRelated');
     const relatedRow = document.getElementById('modalRelatedRow');
     const relatedTitle = document.getElementById('modalRelatedTitle');
@@ -772,21 +880,24 @@ window.openModal = function(movie) {
 
     const belongsTo = collections.find(c => c.movieIds.includes(movie.id));
     if (belongsTo && belongsTo.movieIds.length > 1) {
-        relatedTitle.textContent = `Também em: ${belongsTo.title}`;
-        belongsTo.movieIds.forEach(id => {
+        relatedTitle.textContent = belongsTo.title;
+        belongsTo.movieIds.slice(0, 6).forEach((id, idx) => {
             const rel = window.movies.find(m => m.id === id);
             if (!rel) return;
-            const item = document.createElement('div');
-            item.className = 'modal-related-item' + (id === movie.id ? ' current' : '');
-            item.innerHTML = `<img src="${rel.poster}" alt="${rel.title}" loading="lazy"><span>${rel.title}</span>`;
-            item.onclick = () => window.openModal(rel);
-            relatedRow.appendChild(item);
+            const card = document.createElement('div');
+            card.className = 'modal-v2-stack-card' + (id === movie.id ? ' current' : '');
+            card.style.zIndex = String(idx + 1);
+            card.title = rel.title;
+            card.innerHTML = `<img src="${rel.poster}" alt="${escapeHtml(rel.title)}" loading="lazy">`;
+            card.onclick = () => window.openModal(rel);
+            relatedRow.appendChild(card);
         });
         relatedSection.style.display = 'block';
     } else {
         relatedSection.style.display = 'none';
     }
 
+    // Comentários \ Reviews (estilo Letterboxd / Doctoralia — visíveis a todos, editáveis só pelo autor logado)
     if (window.cancelEditReview) window.cancelEditReview();
     window.editingReviewId = null;
     if (reviewsUnsubscribe) reviewsUnsubscribe();
@@ -794,32 +905,50 @@ window.openModal = function(movie) {
     reviewsUnsubscribe = onSnapshot(q, (snapshot) => {
         const reviews = [];
         snapshot.forEach(d => reviews.push({ id: d.id, ...d.data() }));
-        reviews.sort((a, b) => b.timestamp - a.timestamp);
+        reviews.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
         const listEl = document.getElementById('reviewsList');
         listEl.innerHTML = '';
         if (reviews.length === 0) {
-            listEl.innerHTML = '<p style="color:#666;font-size:0.88rem;">Seja o primeiro a avaliar.</p>';
+            listEl.innerHTML = '<p class="modal-v2-no-reviews">Nenhuma review ainda. Seja o primeiro a avaliar!</p>';
         } else {
             reviews.forEach(r => {
-                const starsHTML = '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating);
-                let actionsHTML = '';
+                const safeRating = Math.max(0, Math.min(5, parseInt(r.rating) || 0));
+                const starsHTML = '★'.repeat(safeRating) + '<span class="star-empty">' + '★'.repeat(5 - safeRating) + '</span>';
+                const dateStr = formatReviewDate(r.timestamp);
                 const isOwner = window.loggedUser && (r.userId === window.loggedUser.uid || r.profileId === window.loggedUser.uid);
-                if (isOwner) {
-                    actionsHTML = `<div class="review-actions">
-                        <button onclick="window.editReview('${r.id}', '${r.text.replace(/'/g, "\\'")}', ${r.rating})">Editar</button>
-                        <button onclick="window.deleteReview('${r.id}')">Excluir</button>
-                    </div>`;
-                }
-                listEl.innerHTML += `
-                    <div class="review-item">
-                        <div class="review-header">
-                            <img src="${r.avatar}" class="review-avatar">
-                            <span class="review-author">${r.authorName}</span>
-                            <span class="review-stars">${starsHTML}</span>
-                            ${actionsHTML}
+
+                const card = document.createElement('div');
+                card.className = 'modal-v2-review-card';
+                card.innerHTML = `
+                    <img src="${r.avatar || maxAvatars[0]}" alt="${escapeHtml(r.authorName)}" class="modal-v2-review-avatar">
+                    <div class="modal-v2-review-body">
+                        <div class="modal-v2-review-top">
+                            <span class="modal-v2-review-author">${escapeHtml(r.authorName)}</span>
+                            <span class="modal-v2-review-date">${dateStr}</span>
                         </div>
-                        <div class="review-text">${r.text}</div>
-                    </div>`;
+                        <div class="modal-v2-review-stars">${starsHTML}</div>
+                        <p class="modal-v2-review-text">${escapeHtml(r.text)}</p>
+                    </div>
+                `;
+
+                if (isOwner) {
+                    const actions = document.createElement('div');
+                    actions.className = 'modal-v2-review-actions';
+
+                    const editBtn = document.createElement('button');
+                    editBtn.textContent = 'Editar';
+                    editBtn.onclick = () => window.editReview(r.id, r.text, safeRating);
+
+                    const delBtn = document.createElement('button');
+                    delBtn.textContent = 'Excluir';
+                    delBtn.onclick = () => window.deleteReview(r.id);
+
+                    actions.appendChild(editBtn);
+                    actions.appendChild(delBtn);
+                    card.querySelector('.modal-v2-review-body').appendChild(actions);
+                }
+
+                listEl.appendChild(card);
             });
         }
     });
@@ -867,8 +996,8 @@ window.cancelEditReview = function() {
     const fakeBox = document.getElementById('fakeReviewInput');
     if (realBox) realBox.style.display = 'none';
     if (fakeBox) {
-        fakeBox.style.display = 'block';
-        fakeBox.textContent = 'Adicione um comentário...';
+        fakeBox.style.display = 'inline-flex';
+        fakeBox.textContent = '+ Avaliar';
     }
 };
 
@@ -916,6 +1045,7 @@ window.setActiveNav = function(clickedElement) {
     clickedElement.classList.add('active');
 };
 
-// Exporta movies para acesso global e preenche "O que tem de novo?"
+// Exporta movies para acesso global e preenche "O que tem de novo?" e "Notícias"
 window.movies = movies;
 populateGuestWhatsNew();
+populateGuestNews();

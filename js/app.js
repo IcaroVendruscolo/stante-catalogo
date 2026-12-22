@@ -174,8 +174,8 @@ function setupHeroCarousel() {
     carouselIds.forEach(id => {
         const movie = movies.find(m => m.id === id);
         if (movie) {
-            if (!movie.heroImage) movie.heroImage = `https://picsum.photos/seed/hero_${movie.id}/1200/600`;
-            if (!movie.heroImageMobile) movie.heroImageMobile = movie.heroImage;
+            if (!movie.heroImage) movie.heroImage = movie.poster;
+            if (!movie.heroImageMobile) movie.heroImageMobile = movie.poster || movie.heroImage;
             heroMovies.push(movie);
         }
     });
@@ -183,12 +183,23 @@ function setupHeroCarousel() {
     carouselEl.innerHTML = '';
     dotsEl.innerHTML = '';
 
+    // Resolve caminhos relativos para URL absoluta (evita quebra ao usar var() em css/style.css)
+    const resolveAssetUrl = (path) => {
+        if (!path) return '';
+        if (/^(https?:|data:|blob:)/i.test(path)) return path;
+        try {
+            return new URL(encodeURI(path), document.baseURI).href;
+        } catch {
+            return encodeURI(path);
+        }
+    };
+
     // Cria o HTML dos slides (mesma lógica)
     heroMovies.forEach((movie, index) => {
         const slide = document.createElement('div');
         slide.className = `hero-slide ${index === 0 ? 'active' : ''}`;
-        slide.style.setProperty('--bg-desktop', `url("${movie.heroImage}")`);
-        slide.style.setProperty('--bg-mobile', `url("${movie.heroImageMobile}")`);
+        slide.style.setProperty('--bg-desktop', `url("${resolveAssetUrl(movie.heroImage)}")`);
+        slide.style.setProperty('--bg-mobile', `url("${resolveAssetUrl(movie.heroImageMobile)}")`);
         slide.innerHTML = `
             <div class="hero-content">
                 <h1 class="hero-title">${movie.title}</h1>
@@ -789,7 +800,8 @@ function openCollectionView(collection) {
     document.getElementById('searchGrid').style.display = 'none';
 
     // Setup Collection View
-    hero.style.backgroundImage = `url("${collection.heroImage}")`;
+    const resolvedColHero = new URL(encodeURI(collection.heroImage), document.baseURI).href;
+    hero.style.backgroundImage = `url("${resolvedColHero}")`;
     title.textContent = collection.title;
     
     grid.innerHTML = '';

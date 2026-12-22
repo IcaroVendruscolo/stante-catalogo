@@ -1345,7 +1345,9 @@ const movies = [
         cast: "Tobey Maguire, Kirsten Dunst",
         synopsis: "Peter Parker ganha poderes de aranha e deve enfrentar o Duende Verde.",
         location: "Prateleira Marvel",
-        poster: "img/covers/spider man 1.jpg"
+        poster: "img/covers/spider man 1.jpg",
+        heroImage: "img/covers/homem aranha coleçao.jpg",
+        heroImageMobile: "img/covers/spider man 1.jpg"
     },
     {
         id: 139,
@@ -3294,5 +3296,36 @@ const collections = [
         poster: 'img/covers/alien horizontal.jpg', // Adicione o nome da imagem que você for usar aqui
         heroImage: 'img/covers/alien horizontal.jpg',
         movieIds: [227, 228, 229, 230, 231, 225, 226, 232, 233]
+    }
+];
+
+// =========================================== //
+// NOTÍCIAS DO MUNDO AUDIOVISUAL (BLOG STANTE) //
+// Adicione novos posts no topo desta lista!   //
+// =========================================== //
+const newsPosts = [
+    {
+        id: 1,
+        title: "A volta da mídia física: por que colecionar DVDs e Blu-rays faz cada vez mais sentido",
+        date: "22 de Dez de 2026",
+        image: "img/covers/The Shining Horizontal.jpeg",
+        excerpt: "Com catálogos de streaming removendo clássicos sem aviso prévio, cinéfilos e colecionadores voltam a valorizar a estante física, edições especiais e comentários de diretor...",
+        content: "Com catálogos de streaming removendo clássicos sem aviso prévio e alterando versões originais, cinéfilos e colecionadores ao redor do mundo voltam a valorizar a mídia física. Ter seus filmes favoritos organizados na estante garante qualidade consistente, extras exclusivos de bastidores e a certeza de que a obra nunca vai desaparecer do seu acervo."
+    },
+    {
+        id: 2,
+        title: "Clássicos de ficção científica que redefiniram os efeitos práticos no cinema",
+        date: "18 de Dez de 2026",
+        image: "img/covers/alien horizontal.jpg",
+        excerpt: "De Alien: O Oitavo Passageiro a O Enigma de Outro Mundo, revisitamos as produções que provaram que maquiagem, miniaturas e atmosfera envelhecem melhor do que qualquer CGI...",
+        content: "De Alien: O Oitavo Passageiro a O Enigma de Outro Mundo e 2001: Uma Odisseia no Espaço, os efeitos práticos criaram uma presença tátil que atravessa décadas. Nesta seleção especial do acervo da Stante, destacamos os títulos essenciais para maratonar no fim de semana."
+    },
+    {
+        id: 3,
+        title: "Trilogias obrigatórias da estante: do Cavaleiro das Trevas a Star Wars",
+        date: "10 de Dez de 2026",
+        image: "img/covers/star wars banner coleçao.jpg",
+        excerpt: "Reunimos as sagas mais assistidas do nosso catálogo físico e contamos o que torna cada capítulo indispensável para qualquer noite de cinema em casa...",
+        content: "Poucas experiências superam uma boa maratona de trilogia. Seja revisitando a Gotham de Christopher Nolan, a galáxia muito, muito distante de George Lucas ou as aventuras de Indiana Jones, cada box na prateleira guarda memórias cinematográficas únicas."
     }
 ];
