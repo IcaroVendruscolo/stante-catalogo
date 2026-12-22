@@ -1,8 +1,33 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, arrayUnion, arrayRemove, query, where, deleteDoc, getDocs } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+import {
+    getAuth,
+    onAuthStateChanged,
+    signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    GoogleAuthProvider,
+    signInWithPopup,
+    signOut,
+    sendPasswordResetEmail,
+    updateProfile
+} from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
+import {
+    getFirestore,
+    collection,
+    addDoc,
+    onSnapshot,
+    doc,
+    getDoc,
+    setDoc,
+    updateDoc,
+    arrayUnion,
+    arrayRemove,
+    query,
+    where,
+    deleteDoc,
+    getDocs
+} from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
-
-// SUAS CHAVES (Já coloquei as suas aqui)
+// Configuração do projeto Stante Catalogo
 const firebaseConfig = {
     apiKey: "AIzaSyATZMLWwEsKTFJ0P-aK7sp4X6d6LmO3v2I",
     authDomain: "stante-catalogo.firebaseapp.com",
@@ -14,13 +39,16 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
 const db = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
 
-let allProfiles = [];
 let currentChosenAvatar = '';
-window.loggedUser = null; 
+let userDocUnsubscribe = null;
+let authMode = 'login'; // 'login' | 'signup'
+window.loggedUser = null;
 
-// Avatares parecidos com a Max (podemos mudar as URLs depois por fotos reais de séries)
+// Avatares padrão
 const maxAvatars = [
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Jon&backgroundColor=1f2937",
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Daenerys&backgroundColor=1f2937",
@@ -30,182 +58,394 @@ const maxAvatars = [
     "https://api.dicebear.com/7.x/avataaars/svg?seed=Joel&backgroundColor=1f2937"
 ];
 
-// 1. ESCUTA AO VIVO DO FIREBASE
-onSnapshot(collection(db, "profiles"), (snapshot) => {
-    allProfiles = [];
-    snapshot.forEach(doc => { allProfiles.push({ id: doc.id, ...doc.data() }); });
+// ==========================================
+// 1. TELA INICIAL DESLOGADA (GUEST HOME)
+// ==========================================
+function populateGuestWhatsNew() {
+    const row = document.getElementById('guestWhatsNewRow');
+    if (!row || !window.movies || window.movies.length === 0) return;
 
-    if (allProfiles.length === 0) {
-        // Cria o Standard se estiver vazio
-        addDoc(collection(db, "profiles"), {
-            name: "Standard", dob: "01/01/2000", avatar: maxAvatars[0]
-        });
-    } else {
-        // NOVO: Atualiza os dados da "Minha Lista" silenciosamente na memória
-        if (window.loggedUser) {
-            const updatedUser = allProfiles.find(p => p.id === window.loggedUser.id);
-            if (updatedUser) {
-                window.loggedUser = updatedUser;
-            }
+    // Seleciona os 5 últimos títulos com capa válida para "O que tem de novo?"
+    const featuredIds = [115, 231, 138, 10, 1];
+    const picked = [];
+    featuredIds.forEach(id => {
+        const m = window.movies.find(item => item.id === id);
+        if (m) picked.push(m);
+    });
+    // Completa se faltar algum
+    for (let i = window.movies.length - 1; i >= 0 && picked.length < 5; i--) {
+        if (!picked.some(p => p.id === window.movies[i].id)) {
+            picked.push(window.movies[i]);
         }
+    }
 
-        // NOVO: Só "apaga" o site e desenha os avatares SE a tela de perfis já estiver aberta
-        const profileScreen = document.getElementById('maxProfileScreen');
-        if (profileScreen.style.display !== 'none') {
-            renderMainScreen();
+    row.innerHTML = '';
+    picked.slice(0, 5).forEach(movie => {
+        const card = document.createElement('div');
+        card.className = 'guest-poster-card';
+        card.title = `${movie.title} (${movie.year}) — Faça login para ver a prateleira`;
+        card.innerHTML = `
+            <img src="${movie.poster}" alt="${movie.title}" loading="lazy">
+            <div class="guest-poster-caption">
+                <span class="guest-poster-title">${movie.title}</span>
+                <span class="guest-poster-year">${movie.year}</span>
+            </div>
+        `;
+        card.onclick = () => window.openAuthModal('login');
+        row.appendChild(card);
+    });
+}
+
+function showGuestHome() {
+    const guestScreen = document.getElementById('guestHomeScreen');
+    if (guestScreen) guestScreen.style.display = 'block';
+
+    // Esconde a interface interna do app
+    const header = document.querySelector('header');
+    if (header) header.style.display = 'none';
+    ['heroCarouselWrapper', 'carouselDots', 'catalog', 'bottomNavBar', 'maxProfileScreen', 'profileMenu', 'myListView', 'watchedView', 'collectionView', 'statsView', 'viewToggleBtn'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+
+    document.body.style.overflow = 'auto';
+    populateGuestWhatsNew();
+}
+
+function showLoggedInApp(profileData) {
+    const guestScreen = document.getElementById('guestHomeScreen');
+    if (guestScreen) guestScreen.style.display = 'none';
+    window.closeAuthModal();
+
+    const maxProfileScreen = document.getElementById('maxProfileScreen');
+    if (maxProfileScreen) maxProfileScreen.style.display = 'none';
+
+    document.body.style.overflow = 'auto';
+    const header = document.querySelector('header');
+    if (header) header.style.display = 'flex';
+    const hero = document.getElementById('heroCarouselWrapper');
+    if (hero) hero.style.display = 'block';
+    const dots = document.getElementById('carouselDots');
+    if (dots) dots.style.display = 'flex';
+    const catalog = document.getElementById('catalog');
+    if (catalog) catalog.style.display = 'block';
+    const bottomNav = document.getElementById('bottomNavBar');
+    if (bottomNav) bottomNav.style.display = 'flex';
+
+    const bottomImg = document.getElementById('bottomProfileImg');
+    if (bottomImg && profileData?.avatar) {
+        bottomImg.src = profileData.avatar;
+    }
+
+    if (typeof window.renderCatalog === 'function' && window.movies) {
+        window.renderCatalog(window.movies);
+    }
+}
+
+// ==========================================
+// 2. MODAL DE AUTENTICAÇÃO (EMAIL + GOOGLE)
+// ==========================================
+window.openAuthModal = function(mode = 'login') {
+    window.switchAuthTab(mode);
+    const modal = document.getElementById('authModal');
+    if (modal) modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+};
+
+window.closeAuthModal = function() {
+    const modal = document.getElementById('authModal');
+    if (modal) modal.style.display = 'none';
+    if (!window.loggedUser) {
+        document.body.style.overflow = 'auto';
+    }
+    clearAuthMessages();
+};
+
+window.switchAuthTab = function(mode) {
+    authMode = mode;
+    const isSignup = mode === 'signup';
+
+    document.getElementById('authTabLogin')?.classList.toggle('active', !isSignup);
+    document.getElementById('authTabSignup')?.classList.toggle('active', isSignup);
+
+    const nameGroup = document.getElementById('authNameGroup');
+    if (nameGroup) nameGroup.style.display = isSignup ? 'flex' : 'none';
+
+    const nameInput = document.getElementById('authNameInput');
+    if (nameInput) nameInput.required = isSignup;
+
+    const submitBtn = document.getElementById('authSubmitBtn');
+    if (submitBtn) submitBtn.textContent = isSignup ? 'Criar Conta' : 'Entrar';
+
+    const forgotBtn = document.getElementById('authForgotBtn');
+    if (forgotBtn) forgotBtn.style.display = isSignup ? 'none' : 'block';
+
+    const passInput = document.getElementById('authPasswordInput');
+    if (passInput) passInput.autocomplete = isSignup ? 'new-password' : 'current-password';
+
+    clearAuthMessages();
+};
+
+function clearAuthMessages() {
+    const errEl = document.getElementById('authErrorMsg');
+    const okEl = document.getElementById('authSuccessMsg');
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+    if (okEl) { okEl.style.display = 'none'; okEl.textContent = ''; }
+}
+
+function showAuthError(msg) {
+    const errEl = document.getElementById('authErrorMsg');
+    const okEl = document.getElementById('authSuccessMsg');
+    if (okEl) okEl.style.display = 'none';
+    if (errEl) {
+        errEl.textContent = msg;
+        errEl.style.display = 'block';
+    }
+}
+
+function showAuthSuccess(msg) {
+    const errEl = document.getElementById('authErrorMsg');
+    const okEl = document.getElementById('authSuccessMsg');
+    if (errEl) errEl.style.display = 'none';
+    if (okEl) {
+        okEl.textContent = msg;
+        okEl.style.display = 'block';
+    }
+}
+
+function translateFirebaseAuthError(code) {
+    switch (code) {
+        case 'auth/invalid-credential':
+        case 'auth/wrong-password':
+        case 'auth/user-not-found':
+            return 'E-mail ou senha incorretos.';
+        case 'auth/email-already-in-use':
+            return 'Este e-mail já está cadastrado. Tente fazer login.';
+        case 'auth/weak-password':
+            return 'A senha deve ter pelo menos 6 caracteres.';
+        case 'auth/invalid-email':
+            return 'Digite um endereço de e-mail válido.';
+        case 'auth/popup-closed-by-user':
+            return 'Login com Google cancelado.';
+        case 'auth/too-many-requests':
+            return 'Muitas tentativas. Aguarde alguns instantes e tente novamente.';
+        default:
+            return 'Não foi possível autenticar. Tente novamente.';
+    }
+}
+
+window.handleAuthSubmit = async function(event) {
+    event.preventDefault();
+    clearAuthMessages();
+
+    const email = document.getElementById('authEmailInput').value.trim();
+    const password = document.getElementById('authPasswordInput').value;
+    const name = document.getElementById('authNameInput').value.trim();
+    const submitBtn = document.getElementById('authSubmitBtn');
+
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+        if (authMode === 'signup') {
+            const cred = await createUserWithEmailAndPassword(auth, email, password);
+            const displayName = name || email.split('@')[0];
+            await updateProfile(cred.user, { displayName });
+
+            const defaultAvatar = maxAvatars[Math.floor(Math.random() * maxAvatars.length)];
+            // Cria a pasta privada do usuário em users/{uid}
+            await setDoc(doc(db, "users", cred.user.uid), {
+                uid: cred.user.uid,
+                name: displayName,
+                email: cred.user.email,
+                dob: "",
+                avatar: defaultAvatar,
+                myList: [],
+                watched: [],
+                createdAt: Date.now()
+            }, { merge: true });
+        } else {
+            await signInWithEmailAndPassword(auth, email, password);
         }
+        document.getElementById('authForm')?.reset();
+    } catch (err) {
+        console.error("Erro na autenticação:", err);
+        showAuthError(translateFirebaseAuthError(err.code));
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+};
+
+window.signInWithGoogle = async function() {
+    clearAuthMessages();
+    try {
+        const result = await signInWithPopup(auth, googleProvider);
+        const user = result.user;
+        const userRef = doc(db, "users", user.uid);
+        const snap = await getDoc(userRef);
+
+        if (!snap.exists()) {
+            // Cria a pasta privada do usuário em users/{uid} no primeiro login com Google
+            await setDoc(userRef, {
+                uid: user.uid,
+                name: user.displayName || user.email.split('@')[0],
+                email: user.email,
+                dob: "",
+                avatar: user.photoURL || maxAvatars[0],
+                myList: [],
+                watched: [],
+                createdAt: Date.now()
+            });
+        }
+    } catch (err) {
+        console.error("Erro no login Google:", err);
+        showAuthError(translateFirebaseAuthError(err.code));
+    }
+};
+
+window.handlePasswordReset = async function() {
+    const email = document.getElementById('authEmailInput').value.trim();
+    if (!email) {
+        showAuthError('Digite seu e-mail acima para receber o link de recuperação de senha.');
+        return;
+    }
+    try {
+        await sendPasswordResetEmail(auth, email);
+        showAuthSuccess('E-mail de redefinição enviado! Verifique sua caixa de entrada.');
+    } catch (err) {
+        showAuthError(translateFirebaseAuthError(err.code));
+    }
+};
+
+window.logoutUser = async function() {
+    closeProfileMenu();
+    try {
+        await signOut(auth);
+    } catch (err) {
+        console.error("Erro ao sair:", err);
+    }
+};
+
+// Fecha o modal de auth clicando fora do card
+document.getElementById('authModal')?.addEventListener('click', (e) => {
+    if (e.target === document.getElementById('authModal')) {
+        window.closeAuthModal();
     }
 });
 
+// ==========================================
+// 3. OBSERVADOR DE AUTENTICAÇÃO + FIRESTORE POR UID
+// ==========================================
+onAuthStateChanged(auth, async (firebaseUser) => {
+    if (userDocUnsubscribe) {
+        userDocUnsubscribe();
+        userDocUnsubscribe = null;
+    }
 
-// 2. DESENHA A TELA INICIAL (Editar Perfis)
-window.isEditMode = false; // Controle de estado da tela
+    if (!firebaseUser) {
+        window.loggedUser = null;
+        showGuestHome();
+        return;
+    }
 
-window.exitEditMode = function() {
-    window.isEditMode = false;
-    renderMainScreen(); // Recarrega a tela no formato limpo
-};
-// NOVO: Função que liga a edição pela tela inicial
-window.startEditMode = function() {
-    window.isEditMode = true; // Liga o interruptor!
-    renderMainScreen(); // Manda desenhar a tela de novo (agora com os lápis)
-};
+    const userRef = doc(db, "users", firebaseUser.uid);
 
-window.goToEditProfiles = function() {
-    closeProfileMenu();
-    window.isEditMode = true; // Liga o modo de edição
-    
-    document.body.style.overflow = 'hidden'; 
-    document.querySelector('header').style.display = 'none';
-    document.getElementById('heroCarouselWrapper').style.display = 'none';
-    document.getElementById('catalog').style.display = 'none';
-    document.getElementById('bottomNavBar').style.display = 'none';
-    
-    document.getElementById('maxProfileScreen').style.display = 'block';
-    renderMainScreen(); 
-};
+    // Garante que o documento privado users/{uid} exista
+    try {
+        const initialSnap = await getDoc(userRef);
+        if (!initialSnap.exists()) {
+            await setDoc(userRef, {
+                uid: firebaseUser.uid,
+                name: firebaseUser.displayName || (firebaseUser.email ? firebaseUser.email.split('@')[0] : 'Usuário'),
+                email: firebaseUser.email || '',
+                dob: "",
+                avatar: firebaseUser.photoURL || maxAvatars[0],
+                myList: [],
+                watched: [],
+                createdAt: Date.now()
+            });
+        }
+    } catch (err) {
+        console.error("Erro ao verificar documento do usuário:", err);
+    }
 
-// 2. DESENHA A TELA INICIAL (Editar Perfis)
-function renderMainScreen() {
-    const container = document.getElementById('maxProfilesContainer');
-    container.innerHTML = '';
+    // Escuta em tempo real SOMENTE a pasta privada users/{uid}
+    let firstLoad = true;
+    userDocUnsubscribe = onSnapshot(userRef, (docSnap) => {
+        if (!docSnap.exists()) return;
+        const data = docSnap.data();
+        window.loggedUser = {
+            id: firebaseUser.uid,
+            uid: firebaseUser.uid,
+            email: firebaseUser.email || data.email || '',
+            ...data,
+            myList: data.myList || [],
+            watched: data.watched || []
+        };
 
-    document.body.style.overflow = 'hidden'; 
-    document.querySelector('header').style.display = 'none';
-    document.getElementById('heroCarouselWrapper').style.display = 'none';
-    document.getElementById('catalog').style.display = 'none';
-
-    // Alterna os visuais com base no modo
-    document.getElementById('editProfilesHeader').style.display = window.isEditMode ? 'flex' : 'none';
-    document.getElementById('whoIsWatchingTitle').style.display = window.isEditMode ? 'none' : 'block';
-    
-    // NOVO: Esconde o botão do canto direito se o modo de edição já estiver ligado
-    document.getElementById('homeEditBtn').style.display = window.isEditMode ? 'none' : 'block';
-
-
-    allProfiles.forEach(profile => {
-        const card = document.createElement('div');
-        card.className = 'max-profile-card';
-        
-        // MÁGICA DO LÁPIS: Só aparece se o modo de edição estiver ativado e escurece a foto
-        let editBadge = '';
-        let imageStyle = '';
-        if (window.isEditMode) {
-            editBadge = `<div class="profile-edit-overlay">✎</div>`;
-            imageStyle = 'opacity: 0.5; border-color: #555;';
+        const bottomImg = document.getElementById('bottomProfileImg');
+        if (bottomImg && window.loggedUser.avatar) {
+            bottomImg.src = window.loggedUser.avatar;
         }
 
-        card.innerHTML = `
-            <div class="max-avatar-wrapper">
-                <img src="${profile.avatar}" class="max-avatar-img" style="${imageStyle}">
-                ${editBadge}
-            </div>
-            <span class="max-profile-name">${profile.name}</span>
-        `;
-        
-        card.onclick = () => {
-            if (window.isEditMode) {
-                // CHAMA A TELA DE EDIÇÃO COM OS DADOS DO USUÁRIO
-                window.openEditProfileView(profile);
-            } else {
-                // Login Normal
-                window.loggedUser = profile; 
-                document.getElementById('maxProfileScreen').style.display = 'none'; 
-                
-                document.body.style.overflow = 'auto'; 
-                document.querySelector('header').style.display = 'flex';
-                document.getElementById('heroCarouselWrapper').style.display = 'block';
-                document.getElementById('catalog').style.display = 'block';
-
-                document.getElementById('bottomNavBar').style.display = 'flex';
-                document.getElementById('bottomProfileImg').src = profile.avatar;
-            }
-        };
-        container.appendChild(card);
+        if (firstLoad) {
+            firstLoad = false;
+            showLoggedInApp(window.loggedUser);
+        }
+    }, (error) => {
+        console.error("Erro ao escutar perfil do usuário:", error);
     });
+});
 
-    document.querySelector('.max-add-container').style.display = (allProfiles.length >= 7) ? 'none' : 'flex';
-}
+// ==========================================
+// 4. EDIÇÃO DO PRÓPRIO PERFIL (users/{uid})
+// ==========================================
+window.goToEditProfiles = function() {
+    if (!window.loggedUser) return;
+    closeProfileMenu();
 
+    document.body.style.overflow = 'hidden';
+    document.querySelector('header').style.display = 'none';
+    document.getElementById('heroCarouselWrapper').style.display = 'none';
+    document.getElementById('carouselDots').style.display = 'none';
+    document.getElementById('catalog').style.display = 'none';
+    document.getElementById('bottomNavBar').style.display = 'none';
 
-// --- VARIÁVEL GLOBAL PARA SABER SE ESTAMOS EDITANDO ---
-window.editingProfileId = null;
-
-// --- FUNÇÕES DE NAVEGAÇÃO DE TELAS ---
-window.openCreateView = function() {
-    window.editingProfileId = null; // Avisa o sistema que é um perfil NOVO
-    document.querySelector('#viewCreateProfile h2').textContent = "Criar perfil";
-    
+    document.getElementById('maxProfileScreen').style.display = 'block';
     document.getElementById('viewSelectProfiles').style.display = 'none';
+    document.getElementById('viewChooseAvatar').style.display = 'none';
     document.getElementById('viewCreateProfile').style.display = 'flex';
-    
-    // Reseta form
-    document.getElementById('maxInputName').value = '';
-    document.getElementById('inputDay').value = '';
-    document.getElementById('inputMonth').value = '';
-    document.getElementById('inputYear').value = '';
+
+    document.querySelector('#viewCreateProfile h2').textContent = "Editar meu perfil";
     document.getElementById('nameError').style.display = 'none';
     document.getElementById('deleteProfileBtn').style.display = 'none';
 
-    
-    currentChosenAvatar = maxAvatars[Math.floor(Math.random() * maxAvatars.length)]; 
-    document.getElementById('creationAvatarImg').src = currentChosenAvatar;
-};
-
-window.openEditProfileView = function(profile) {
-    window.editingProfileId = profile.id; // Avisa o sistema de QUEM estamos editando
-    document.querySelector('#viewCreateProfile h2').textContent = "Editar perfil";
-    
-    document.getElementById('viewSelectProfiles').style.display = 'none';
-    document.getElementById('viewCreateProfile').style.display = 'flex';
-    document.getElementById('nameError').style.display = 'none';
-    document.getElementById('deleteProfileBtn').style.display = 'block';
-
-    
-    // Preenche os campos com os dados antigos da pessoa
-    document.getElementById('maxInputName').value = profile.name;
-    if(profile.dob) {
-        const parts = profile.dob.split('/');
-        if(parts.length === 3) {
+    document.getElementById('maxInputName').value = window.loggedUser.name || '';
+    document.getElementById('inputDay').value = '';
+    document.getElementById('inputMonth').value = '';
+    document.getElementById('inputYear').value = '';
+    if (window.loggedUser.dob) {
+        const parts = window.loggedUser.dob.split('/');
+        if (parts.length === 3) {
             document.getElementById('inputDay').value = parts[0];
             document.getElementById('inputMonth').value = parts[1];
             document.getElementById('inputYear').value = parts[2];
         }
     }
-    
-    currentChosenAvatar = profile.avatar;
+
+    currentChosenAvatar = window.loggedUser.avatar || maxAvatars[0];
     document.getElementById('creationAvatarImg').src = currentChosenAvatar;
 };
 
 window.backToSelect = function() {
     document.getElementById('viewCreateProfile').style.display = 'none';
-    document.getElementById('viewSelectProfiles').style.display = 'flex';
+    document.getElementById('maxProfileScreen').style.display = 'none';
+    showLoggedInApp(window.loggedUser);
 };
 
 window.openAvatarSelection = function() {
     document.getElementById('viewCreateProfile').style.display = 'none';
     document.getElementById('viewChooseAvatar').style.display = 'flex';
-    
+
     const grid = document.getElementById('avatarGridContainer');
     grid.innerHTML = '';
     maxAvatars.forEach(url => {
@@ -226,144 +466,76 @@ window.closeAvatarSelection = function() {
     document.getElementById('viewCreateProfile').style.display = 'flex';
 };
 
-// --- SALVAR NO FIREBASE (CRIAR OU ATUALIZAR) ---
 window.saveNewProfile = async function() {
+    if (!window.loggedUser) return;
+
     const name = document.getElementById('maxInputName').value.trim();
-    const day = document.getElementById('inputDay').value;
-    const month = document.getElementById('inputMonth').value;
-    const year = document.getElementById('inputYear').value;
+    const day = document.getElementById('inputDay').value.trim();
+    const month = document.getElementById('inputMonth').value.trim();
+    const year = document.getElementById('inputYear').value.trim();
 
     if (name === '') return;
 
-    // Verifica se o nome já existe (mas ignora se for o próprio perfil que está sendo editado)
-    const nameExists = allProfiles.some(p => p.name.toLowerCase() === name.toLowerCase() && p.id !== window.editingProfileId);
-    if (nameExists) {
-        document.getElementById('nameError').style.display = 'block';
-        return; 
-    }
-
-    const formattedDob = `${day}/${month}/${year}`;
+    const formattedDob = (day && month && year) ? `${day}/${month}/${year}` : '';
 
     try {
-        if (window.editingProfileId) {
-            // === 1. ATUALIZA O PERFIL EXISTENTE ===
-            await updateDoc(doc(db, "profiles", window.editingProfileId), {
-                name: name,
-                dob: formattedDob,
+        const uid = window.loggedUser.uid;
+        await updateDoc(doc(db, "users", uid), {
+            name: name,
+            dob: formattedDob,
+            avatar: currentChosenAvatar
+        });
+
+        // Atualiza os comentários publicados por este usuário
+        const q = query(collection(db, "reviews"), where("userId", "==", uid));
+        const querySnapshot = await getDocs(q);
+        querySnapshot.forEach(async (reviewDoc) => {
+            await updateDoc(doc(db, "reviews", reviewDoc.id), {
+                authorName: name,
                 avatar: currentChosenAvatar
             });
+        });
 
-            // === 2. ATUALIZA TODOS OS COMENTÁRIOS DESTE USUÁRIO ===
-            const q = query(collection(db, "reviews"), where("profileId", "==", window.editingProfileId));
-            const querySnapshot = await getDocs(q);
-            
-            querySnapshot.forEach(async (reviewDoc) => {
-                await updateDoc(doc(db, "reviews", reviewDoc.id), {
-                    authorName: name,
-                    avatar: currentChosenAvatar
-                });
-            });
-
-            // === 3. ATUALIZA A FOTO NA BARRA INFERIOR (Se for você mesmo editando) ===
-            if (window.loggedUser && window.loggedUser.id === window.editingProfileId) {
-                document.getElementById('bottomProfileImg').src = currentChosenAvatar;
-            }
-
-        } else {
-            // === CRIA UM NOVO PERFIL DO ZERO ===
-            await addDoc(collection(db, "profiles"), {
-                name: name,
-                dob: formattedDob,
-                avatar: currentChosenAvatar
-            });
-        }
-        
-        backToSelect(); 
+        document.getElementById('bottomProfileImg').src = currentChosenAvatar;
+        backToSelect();
     } catch (e) {
         console.error("Erro ao salvar perfil:", e);
     }
 };
-// --- DELETAR PERFIL E SEU HISTÓRICO ---
-window.deleteCurrentProfile = async function() {
-    if (!window.editingProfileId) return;
-    
-    // Pergunta de segurança para não deletar sem querer
-    if (confirm("Tem certeza que deseja excluir este perfil? TODOS os comentários e a lista salvos por ele serão apagados para sempre.")) {
-        try {
-            // 1. FAXINA: Acha e deleta TODOS os comentários feitos por essa pessoa
-            const q = query(collection(db, "reviews"), where("profileId", "==", window.editingProfileId));
-            const querySnapshot = await getDocs(q);
-            
-            querySnapshot.forEach(async (reviewDoc) => {
-                await deleteDoc(doc(db, "reviews", reviewDoc.id));
-            });
 
-            // 2. Deleta o perfil em si
-            await deleteDoc(doc(db, "profiles", window.editingProfileId));
-
-            // 3. Se a pessoa estiver apagando o próprio perfil logado, desloga ela
-            if (window.loggedUser && window.loggedUser.id === window.editingProfileId) {
-                window.loggedUser = null;
-                document.querySelector('header').style.display = 'none';
-                document.getElementById('heroCarouselWrapper').style.display = 'none';
-                document.getElementById('catalog').style.display = 'none';
-                document.getElementById('bottomNavBar').style.display = 'none';
-                window.isEditMode = false;
-            }
-
-            // Volta para a tela de seleção de avatares
-            backToSelect();
-        } catch (e) {
-            console.error("Erro ao deletar perfil: ", e);
-            alert("Ocorreu um erro ao tentar deletar o perfil.");
-        }
-    }
-};
-
-// Botão visual "Pronto" (apenas estético por enquanto)
-window.enterEditMode = function() {
-    console.log("Modo de edição ativado");
-};
-  
 // ==========================================
-// LÓGICA: ROLETA DE FILMES E NOTAS (IMDb/RT)
+// 5. ROLETA DE FILMES E NOTAS (IMDb/RT)
 // ==========================================
-
-// 1. Botão do Cabeçalho
 window.toggleRandom = function() {
     const container = document.getElementById('randomContainer');
     container.classList.toggle('expanded');
 };
 
-// 2. Mapeamento de Emojis para as Pílulas
 const categoryEmojis = {
-    "Terror Psicológico": "🧠", "Slasher": "🔪", "Sci-Fi": "👽", 
-    "Comédia": "😂", "Romance": "❤️", "Ação": "💥", 
-    "Aventura": "🗺️", "Life-Change Movies": "✨", "Animações": "🎨", 
+    "Terror Psicológico": "🧠", "Slasher": "🔪", "Sci-Fi": "👽",
+    "Comédia": "😂", "Romance": "❤️", "Ação": "💥",
+    "Aventura": "🗺️", "Life-Change Movies": "✨", "Animações": "🎨",
     "Marvel": "🦸‍♂️", "DC": "🦇", "Infantil": "🧸"
 };
 let selectedRouletteCategories = [];
 
-// 3. Abrir a Roleta
 window.openRoulette = function() {
     document.getElementById('randomContainer').classList.remove('expanded');
     const modal = document.getElementById('rouletteModal');
     const grid = document.getElementById('rouletteCategoriesGrid');
     const drawBtn = document.getElementById('drawBtn');
-    
-    // Reseta seleções
+
     selectedRouletteCategories = [];
     grid.innerHTML = '';
     drawBtn.classList.remove('active');
     drawBtn.disabled = true;
 
-    // Gera as pílulas baseadas nas categorias existentes
     categories.forEach(cat => {
         const pill = document.createElement('div');
         pill.className = 'category-pill';
         const emoji = categoryEmojis[cat] || "🎬";
         pill.innerHTML = `<span class="pill-icon">${emoji}</span> ${cat}`;
-        
+
         pill.onclick = () => {
             pill.classList.toggle('selected');
             if (selectedRouletteCategories.includes(cat)) {
@@ -371,8 +543,7 @@ window.openRoulette = function() {
             } else {
                 selectedRouletteCategories.push(cat);
             }
-            
-            // Acende ou apaga o botão
+
             if (selectedRouletteCategories.length > 0) {
                 drawBtn.classList.add('active');
                 drawBtn.disabled = false;
@@ -391,40 +562,34 @@ window.closeRoulette = function() {
     document.getElementById('rouletteModal').classList.remove('active');
 };
 
-// 4. O Sorteio e a Animação do DVD
 window.startRouletteDraw = function() {
     if (selectedRouletteCategories.length === 0) return;
-    
+
     closeRoulette();
     const dvdOverlay = document.getElementById('dvdLoading');
     const disc = document.getElementById('dvdDisc');
-    
-    // Mostra overlay e reseta classes do disco
+
     dvdOverlay.style.display = 'flex';
     disc.classList.remove('ejecting', 'spinning');
-    void disc.offsetWidth; // Força reflow para reiniciar animação
+    void disc.offsetWidth;
 
-    // Fase 1: disco ejetando da caixa (1.4s)
     disc.classList.add('ejecting');
 
-    // Fase 2: após ejetar, fica girando continuamente
     setTimeout(() => {
         disc.classList.remove('ejecting');
         disc.classList.add('spinning');
     }, 1400);
 
-    // Pega todos os filmes que batem com as categorias escolhidas
     let possibleMovies = window.movies.filter(m => {
         if (Array.isArray(m.category)) {
             return m.category.some(c => selectedRouletteCategories.includes(c));
         }
         return selectedRouletteCategories.includes(m.category);
     });
-    if(possibleMovies.length === 0) possibleMovies = window.movies;
+    if (possibleMovies.length === 0) possibleMovies = window.movies;
 
     const randomMovie = possibleMovies[Math.floor(Math.random() * possibleMovies.length)];
 
-    // Espera 3s no total e abre o modal
     setTimeout(() => {
         disc.classList.remove('spinning');
         dvdOverlay.style.display = 'none';
@@ -432,14 +597,9 @@ window.startRouletteDraw = function() {
     }, 3000);
 };
 
-// 5. Injetar as Notas Simuladas no Modal
-// (Isso se conecta com a função openModal que já existe)
 function injectRatings(movieId) {
-    // Gerador fixo baseado no ID (para que a nota de um filme nunca mude ao fechar e abrir)
-    // Se você quiser colocar nota real, basta adicionar imdb: "8.5" no array de filmes depois.
     const movie = window.movies.find(m => m.id === movieId);
-    
-    const fakeImdb = movie.imdb || ((movieId % 3) + 6 + (movieId % 10) / 10).toFixed(1); 
+    const fakeImdb = movie.imdb || ((movieId % 3) + 6 + (movieId % 10) / 10).toFixed(1);
     const fakeRt = movie.rt || (60 + (movieId % 40)) + '%';
 
     document.getElementById('modalImdb').textContent = `⭐ ${fakeImdb}`;
@@ -447,31 +607,24 @@ function injectRatings(movieId) {
 }
 
 // ==========================================
-// LÓGICA: MINHA LISTA, REVIEWS E MENU PERFIL
+// 6. MINHA LISTA, ASSISTIDOS, REVIEWS E MENU PERFIL
 // ==========================================
 let currentOpenMovieId = null;
 let currentRating = 0;
-let reviewsUnsubscribe = null; // Guarda a escuta ao vivo
+let reviewsUnsubscribe = null;
 
-// 1. ABRIR MENU DE PERFIL (Disney+ Style)
 window.openProfileMenu = function() {
-    const list = document.getElementById('otherProfilesList');
-    list.innerHTML = '';
-    
-    allProfiles.forEach(p => {
-        if (p.id !== window.loggedUser.id) { // Não mostra você mesmo
-            const pDiv = document.createElement('div');
-            pDiv.className = 'menu-profile-item';
-            pDiv.innerHTML = `<img src="${p.avatar}"><span>${p.name}</span>`;
-            pDiv.onclick = () => {
-                window.loggedUser = p;
-                document.getElementById('bottomProfileImg').src = p.avatar;
-                closeProfileMenu();
-                window.resetSearch(); // Volta pra home pra atualizar a lista
-            };
-            list.appendChild(pDiv);
-        }
-    });
+    if (!window.loggedUser) {
+        window.openAuthModal('login');
+        return;
+    }
+    const avatarEl = document.getElementById('profileMenuAvatar');
+    const nameEl = document.getElementById('profileMenuName');
+    const emailEl = document.getElementById('profileMenuEmail');
+    if (avatarEl) avatarEl.src = window.loggedUser.avatar || maxAvatars[0];
+    if (nameEl) nameEl.textContent = window.loggedUser.name || 'Usuário';
+    if (emailEl) emailEl.textContent = window.loggedUser.email || '';
+
     document.getElementById('profileMenu').style.display = 'flex';
 };
 
@@ -479,39 +632,24 @@ window.closeProfileMenu = function() {
     document.getElementById('profileMenu').style.display = 'none';
 };
 
-window.goToEditProfiles = function() {
-    closeProfileMenu();
-    // Esconde o site e chama a tela da Max
-    document.body.style.overflow = 'hidden'; 
-    document.querySelector('header').style.display = 'none';
-    document.getElementById('heroCarouselWrapper').style.display = 'none';
-    document.getElementById('catalog').style.display = 'none';
-    document.getElementById('bottomNavBar').style.display = 'none';
-    
-    document.getElementById('maxProfileScreen').style.display = 'block';
-    renderMainScreen(); // Recarrega os avatares grandes
-};
-
-// 2. LÓGICA DA MINHA LISTA
 window.toggleMyList = async function() {
     if (!window.loggedUser) return;
-    const profileRef = doc(db, "profiles", window.loggedUser.id);
+    const userRef = doc(db, "users", window.loggedUser.uid);
     let myListArray = window.loggedUser.myList || [];
-    
+
     if (myListArray.includes(currentOpenMovieId)) {
-        // Remove
-        await updateDoc(profileRef, { myList: arrayRemove(currentOpenMovieId) });
+        await updateDoc(userRef, { myList: arrayRemove(currentOpenMovieId) });
         document.getElementById('myListIcon').textContent = '+';
         window.loggedUser.myList = myListArray.filter(id => id !== currentOpenMovieId);
     } else {
-        // Adiciona
-        await updateDoc(profileRef, { myList: arrayUnion(currentOpenMovieId) });
+        await updateDoc(userRef, { myList: arrayUnion(currentOpenMovieId) });
         document.getElementById('myListIcon').textContent = '✓';
-        window.loggedUser.myList.push(currentOpenMovieId);
+        window.loggedUser.myList = [...myListArray, currentOpenMovieId];
     }
 };
 
 window.openMyListScreen = function() {
+    if (!window.loggedUser) return;
     closeProfileMenu();
     document.getElementById('heroCarouselWrapper').style.display = 'none';
     document.getElementById('carouselDots').style.display = 'none';
@@ -524,18 +662,20 @@ window.openMyListScreen = function() {
     grid.innerHTML = '';
 
     let myListArray = window.loggedUser.myList || [];
-    
-    // Filtra os filmes sem repetir
-    myListArray.forEach(id => {
-        const movie = window.movies.find(m => m.id === id); // Usa o movies global
-        if (movie) {
-            const img = document.createElement('img');
-            img.className = 'poster';
-            img.src = movie.poster;
-            img.onclick = () => window.openModal(movie);
-            grid.appendChild(img);
-        }
-    });
+    if (myListArray.length === 0) {
+        grid.innerHTML = '<p style="color:#888;grid-column:1/-1;text-align:center;padding:40px 0;">Sua lista ainda está vazia. Adicione títulos clicando em "+ Minha Lista".</p>';
+    } else {
+        myListArray.forEach(id => {
+            const movie = window.movies.find(m => m.id === id);
+            if (movie) {
+                const img = document.createElement('img');
+                img.className = 'poster';
+                img.src = movie.poster;
+                img.onclick = () => window.openModal(movie);
+                grid.appendChild(img);
+            }
+        });
+    }
 
     view.style.display = 'block';
     window.scrollTo(0, 0);
@@ -543,23 +683,22 @@ window.openMyListScreen = function() {
 
 window.closeMyListScreen = function() {
     document.getElementById('myListView').style.display = 'none';
-    window.resetSearch(); // Volta para o início
+    window.resetSearch();
 };
 
-// ASSISTIDO — salva no Firebase igual à Minha Lista
 window.toggleWatched = async function(movieId, wrapperEl, btnEl) {
     if (!window.loggedUser) return;
-    const profileRef = doc(db, "profiles", window.loggedUser.id);
+    const userRef = doc(db, "users", window.loggedUser.uid);
     const watchedArray = window.loggedUser.watched || [];
 
     if (watchedArray.includes(movieId)) {
-        await updateDoc(profileRef, { watched: arrayRemove(movieId) });
+        await updateDoc(userRef, { watched: arrayRemove(movieId) });
         window.loggedUser.watched = watchedArray.filter(id => id !== movieId);
         wrapperEl.classList.remove('is-watched');
         btnEl.classList.remove('watched');
         btnEl.title = 'Marcar como assistido';
     } else {
-        await updateDoc(profileRef, { watched: arrayUnion(movieId) });
+        await updateDoc(userRef, { watched: arrayUnion(movieId) });
         window.loggedUser.watched = [...watchedArray, movieId];
         wrapperEl.classList.add('is-watched');
         btnEl.classList.add('watched');
@@ -567,7 +706,9 @@ window.toggleWatched = async function(movieId, wrapperEl, btnEl) {
     }
 };
 
-// 3. LÓGICA DO MODAL (Disney+ style)
+// ==========================================
+// 7. MODAL DO FILME E COMENTÁRIOS
+// ==========================================
 let trailerActive = false;
 
 window.toggleTrailer = function() {
@@ -577,14 +718,12 @@ window.toggleTrailer = function() {
     if (!movie || !movie.trailer) return;
 
     if (trailerActive) {
-        // Fecha o trailer
         const frame = hero.querySelector('.modal-trailer-frame');
         if (frame) frame.remove();
         trailerActive = false;
         playBtn.classList.remove('playing');
         playBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> Trailer`;
     } else {
-        // Abre o trailer
         const frame = document.createElement('iframe');
         frame.className = 'modal-trailer-frame';
         frame.src = movie.trailer + '?autoplay=1&rel=0';
@@ -602,21 +741,17 @@ window.openModal = function(movie) {
     trailerActive = false;
     const modal = document.getElementById('modal');
 
-    // Remove trailer anterior se houver
     const oldFrame = document.querySelector('.modal-trailer-frame');
     if (oldFrame) oldFrame.remove();
 
-    // Hero: usa heroImage se tiver, senão usa o poster
     const heroImg = document.getElementById('modalHeroImg');
     heroImg.src = movie.heroImage || movie.poster;
 
-    // Botão trailer: mostra só se o filme tiver campo trailer
     const playBtn = document.getElementById('modalPlayBtn');
     playBtn.classList.remove('playing');
     playBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> Trailer`;
     playBtn.style.display = movie.trailer ? 'flex' : 'none';
 
-    // Dados textuais
     document.getElementById('modalTitle').textContent = movie.title;
     document.getElementById('modalYear').textContent = movie.year;
     document.getElementById('modalCategory').textContent = Array.isArray(movie.category) ? movie.category.join(', ') : movie.category;
@@ -627,11 +762,9 @@ window.openModal = function(movie) {
 
     injectRatings(movie.id);
 
-    // Minha Lista
-    let myListArray = window.loggedUser.myList || [];
+    let myListArray = window.loggedUser?.myList || [];
     document.getElementById('myListIcon').textContent = myListArray.includes(movie.id) ? '✓' : '+';
 
-    // Filmes relacionados (verifica se pertence a alguma coleção)
     const relatedSection = document.getElementById('modalRelated');
     const relatedRow = document.getElementById('modalRelatedRow');
     const relatedTitle = document.getElementById('modalRelatedTitle');
@@ -654,10 +787,9 @@ window.openModal = function(movie) {
         relatedSection.style.display = 'none';
     }
 
-    // Comentários
-    if(window.cancelEditReview) window.cancelEditReview();
+    if (window.cancelEditReview) window.cancelEditReview();
     window.editingReviewId = null;
-    if(reviewsUnsubscribe) reviewsUnsubscribe();
+    if (reviewsUnsubscribe) reviewsUnsubscribe();
     const q = query(collection(db, "reviews"), where("movieId", "==", movie.id));
     reviewsUnsubscribe = onSnapshot(q, (snapshot) => {
         const reviews = [];
@@ -665,13 +797,14 @@ window.openModal = function(movie) {
         reviews.sort((a, b) => b.timestamp - a.timestamp);
         const listEl = document.getElementById('reviewsList');
         listEl.innerHTML = '';
-        if(reviews.length === 0) {
+        if (reviews.length === 0) {
             listEl.innerHTML = '<p style="color:#666;font-size:0.88rem;">Seja o primeiro a avaliar.</p>';
         } else {
             reviews.forEach(r => {
                 const starsHTML = '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating);
                 let actionsHTML = '';
-                if (window.loggedUser && r.profileId === window.loggedUser.id) {
+                const isOwner = window.loggedUser && (r.userId === window.loggedUser.uid || r.profileId === window.loggedUser.uid);
+                if (isOwner) {
                     actionsHTML = `<div class="review-actions">
                         <button onclick="window.editReview('${r.id}', '${r.text.replace(/'/g, "\\'")}', ${r.rating})">Editar</button>
                         <button onclick="window.deleteReview('${r.id}')">Excluir</button>
@@ -695,7 +828,6 @@ window.openModal = function(movie) {
     document.body.style.overflow = 'hidden';
 };
 
-// Sistema das Estrelinhas
 const stars = document.querySelectorAll('#starRating span');
 stars.forEach(star => {
     star.onclick = function() { window.setStars(this.getAttribute('data-value')); };
@@ -708,7 +840,6 @@ window.setStars = function(value) {
     });
 };
 
-// --- FUNÇÕES DA CAIXA DE COMENTÁRIOS E EDIÇÃO ---
 window.expandReviewBox = function() {
     document.getElementById('fakeReviewInput').style.display = 'none';
     document.getElementById('realReviewBox').style.display = 'flex';
@@ -716,7 +847,7 @@ window.expandReviewBox = function() {
 };
 
 window.editReview = function(id, text, rating) {
-    window.expandReviewBox(); // Abre a caixa automaticamente
+    window.expandReviewBox();
     window.editingReviewId = id;
     document.getElementById('reviewText').value = text;
     window.setStars(rating);
@@ -726,29 +857,29 @@ window.editReview = function(id, text, rating) {
 window.cancelEditReview = function() {
     window.editingReviewId = null;
     const reviewInput = document.getElementById('reviewText');
-    if(reviewInput) reviewInput.value = '';
+    if (reviewInput) reviewInput.value = '';
     window.setStars(0);
-    
+
     const submitBtn = document.getElementById('submitReviewBtn');
-    if(submitBtn) submitBtn.textContent = 'Publicar';
-    
-    // Recolhe a caixa de volta para o modo minimalista
+    if (submitBtn) submitBtn.textContent = 'Publicar';
+
     const realBox = document.getElementById('realReviewBox');
     const fakeBox = document.getElementById('fakeReviewInput');
-    if(realBox) realBox.style.display = 'none';
-    if(fakeBox) {
+    if (realBox) realBox.style.display = 'none';
+    if (fakeBox) {
         fakeBox.style.display = 'block';
         fakeBox.textContent = 'Adicione um comentário...';
     }
 };
 
 window.deleteReview = async function(id) {
-    if(confirm("Tem certeza que deseja excluir esta avaliação?")) {
+    if (confirm("Tem certeza que deseja excluir esta avaliação?")) {
         await deleteDoc(doc(db, "reviews", id));
     }
 };
 
 window.submitReview = async function() {
+    if (!window.loggedUser) return;
     const text = document.getElementById('reviewText').value.trim();
     if (currentRating === 0 || text === '') {
         alert("Dê uma nota e escreva um comentário!");
@@ -757,43 +888,34 @@ window.submitReview = async function() {
 
     try {
         if (window.editingReviewId) {
-            // MODO ATUALIZAR
             await updateDoc(doc(db, "reviews", window.editingReviewId), {
                 rating: currentRating,
                 text: text
             });
         } else {
-            // MODO CRIAR NOVO
             await addDoc(collection(db, "reviews"), {
                 movieId: currentOpenMovieId,
-                profileId: window.loggedUser.id,
+                userId: window.loggedUser.uid,
+                profileId: window.loggedUser.uid,
                 authorName: window.loggedUser.name,
                 avatar: window.loggedUser.avatar,
                 rating: currentRating,
                 text: text,
-                timestamp: Date.now() 
+                timestamp: Date.now()
             });
         }
-        
-        // Limpa o campo após postar/editar
         window.cancelEditReview();
-    } catch (e) { console.error("Erro ao processar review: ", e); }
+    } catch (e) {
+        console.error("Erro ao processar review: ", e);
+    }
 };
 
-// --- ANIMAÇÃO DA BARRA INFERIOR (LIQUID GLASS) ---
 window.setActiveNav = function(clickedElement) {
-    // Pega todos os itens da barra
     const allItems = document.querySelectorAll('.bottom-nav-item');
-    
-    // Remove a classe 'active' de todos eles (escondendo os textos)
-    allItems.forEach(item => {
-        item.classList.remove('active');
-    });
-    
-    // Adiciona a classe 'active' apenas no botão que você acabou de clicar
+    allItems.forEach(item => item.classList.remove('active'));
     clickedElement.classList.add('active');
 };
 
-// Precisamos exportar o movies para o firebase usar
+// Exporta movies para acesso global e preenche "O que tem de novo?"
 window.movies = movies;
-
+populateGuestWhatsNew();

@@ -31,7 +31,152 @@
 </head>
 <body>
   
-      <div id="maxProfileScreen" class="max-screen-wrapper">
+    <!-- ================================================= -->
+    <!-- TELA INICIAL DESLOGADA (GUEST HOME - WIREFRAMES)  -->
+    <!-- ================================================= -->
+    <div id="guestHomeScreen" class="guest-home-screen">
+        <!-- Top Header (Desktop) -->
+        <nav class="guest-header">
+            <div class="guest-header-inner">
+                <a href="#guestTop" class="guest-nav-brand">
+                    <img src="img/icons/stante-194.png" alt="Stante" class="guest-brand-icon">
+                    <span>STANTE</span>
+                </a>
+                <div class="guest-nav-right">
+                    <a href="#guestTop" class="guest-nav-link">Home</a>
+                    <a href="#guestNewsSection" class="guest-nav-link">Notícias</a>
+                    <button class="guest-pill-btn guest-pill-primary guest-nav-login" onclick="window.openAuthModal('login')">Log in</button>
+                </div>
+            </div>
+        </nav>
+
+        <div id="guestTop" class="guest-container">
+            <!-- Hero Section: Desktop 2-column + Mobile Stacked Backdrop -->
+            <section class="guest-hero">
+                <!-- Mobile floating Log in pill -->
+                <button class="guest-mobile-login-btn" onclick="window.openAuthModal('login')">Log in</button>
+
+                <!-- Mobile Hero Backdrop (fades down into #141414 behind logo) -->
+                <div class="guest-mobile-backdrop">
+                    <img src="img/covers/The Shining Horizontal.jpeg" alt="Acervo Stante" class="guest-mobile-backdrop-img">
+                    <div class="guest-mobile-backdrop-fade"></div>
+                </div>
+
+                <!-- Left column (Desktop) / Centered over fade (Mobile) -->
+                <div class="guest-hero-left">
+                    <div class="guest-logo-block">
+                        <img src="img/icons/Stante512.png" alt="Stante Logo" class="guest-logo-img">
+                        <div class="guest-logo-text-group">
+                            <span class="guest-logo-wordmark">STANTE</span>
+                            <span class="guest-logo-tagline">Catálogo Pessoal de DVDs</span>
+                        </div>
+                    </div>
+
+                    <div class="guest-hero-actions">
+                        <button class="guest-pill-btn guest-pill-primary" onclick="window.openAuthModal('login')">Log in</button>
+                        <button class="guest-pill-btn guest-pill-secondary" onclick="window.openAuthModal('signup')">Sign Up</button>
+                    </div>
+                </div>
+
+                <!-- Right column (Desktop): Two showcase rectangles with featured movie art -->
+                <div class="guest-hero-right">
+                    <div class="guest-hero-card guest-hero-card-fade">
+                        <img src="img/covers/alien horizontal.jpg" alt="Coleção Alien" class="guest-hero-card-img">
+                        <div class="guest-hero-card-left-fade"></div>
+                    </div>
+                    <div class="guest-hero-card guest-hero-card-main">
+                        <img src="img/covers/ultimato_horizontal.jpg" alt="Destaques da Estante" class="guest-hero-card-img">
+                        <div class="guest-hero-card-overlay">
+                            <span class="guest-hero-badge">Acervo Físico Real</span>
+                            <p class="guest-hero-caption">Encontre qualquer filme, série ou desenho e descubra a prateleira exata.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section: O que tem de novo? -->
+            <section class="guest-section">
+                <div class="guest-section-header">
+                    <h2 class="guest-section-title">O que tem de novo?</h2>
+                    <button class="guest-see-more" onclick="window.openAuthModal('login')">Ver mais</button>
+                </div>
+                <div class="guest-divider"></div>
+                <div id="guestWhatsNewRow" class="guest-posters-row">
+                    <!-- Preenchido dinamicamente pelo JS com capas reais de img/covers/ -->
+                </div>
+            </section>
+
+            <!-- Section: Notícias -->
+            <section id="guestNewsSection" class="guest-section">
+                <div class="guest-section-header">
+                    <h2 class="guest-section-title">Notícias</h2>
+                </div>
+                <div class="guest-divider"></div>
+                <div class="guest-news-card">
+                    <img src="img/covers/star wars banner coleçao.jpg" alt="Novidades Stante" class="guest-news-bg">
+                    <div class="guest-news-overlay">
+                        <span class="guest-news-tag">NOVIDADE NA STANTE</span>
+                        <h3 class="guest-news-headline">Perfis privados com login seguro e acervo sempre atualizado</h3>
+                        <p class="guest-news-desc">
+                            Agora cada usuário possui sua própria conta protegida com E-mail e Senha ou login com Google.
+                            Salve sua <strong>Minha Lista</strong>, marque seus títulos <strong>Assistidos</strong> e publique avaliações exclusivas do seu perfil.
+                        </p>
+                        <button class="guest-pill-btn guest-pill-primary guest-news-cta" onclick="window.openAuthModal('signup')">Criar minha conta</button>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- ================================================= -->
+    <!-- MODAL DE AUTENTICAÇÃO (EMAIL/SENHA + GOOGLE)      -->
+    <!-- ================================================= -->
+    <div id="authModal" class="auth-modal-overlay" style="display: none;">
+        <div class="auth-modal-card">
+            <button class="auth-modal-close" onclick="window.closeAuthModal()">×</button>
+
+            <div class="auth-modal-brand">
+                <img src="img/icons/stante-194.png" alt="Stante">
+                <span>STANTE</span>
+            </div>
+
+            <div class="auth-tabs">
+                <button id="authTabLogin" class="auth-tab active" onclick="window.switchAuthTab('login')">Log in</button>
+                <button id="authTabSignup" class="auth-tab" onclick="window.switchAuthTab('signup')">Sign Up</button>
+            </div>
+
+            <button class="auth-google-btn" onclick="window.signInWithGoogle()">
+                <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+                <span>Continuar com o Google</span>
+            </button>
+
+            <div class="auth-divider"><span>ou use seu e-mail</span></div>
+
+            <form id="authForm" class="auth-form" onsubmit="window.handleAuthSubmit(event)">
+                <div id="authNameGroup" class="auth-field" style="display: none;">
+                    <label for="authNameInput">Nome</label>
+                    <input type="text" id="authNameInput" placeholder="Como quer ser chamado?" maxlength="25">
+                </div>
+                <div class="auth-field">
+                    <label for="authEmailInput">E-mail</label>
+                    <input type="email" id="authEmailInput" placeholder="seuemail@exemplo.com" required autocomplete="email">
+                </div>
+                <div class="auth-field">
+                    <label for="authPasswordInput">Senha</label>
+                    <input type="password" id="authPasswordInput" placeholder="••••••••" required minlength="6" autocomplete="current-password">
+                </div>
+
+                <p id="authErrorMsg" class="auth-error-msg" style="display: none;"></p>
+                <p id="authSuccessMsg" class="auth-success-msg" style="display: none;"></p>
+
+                <button type="submit" id="authSubmitBtn" class="auth-submit-btn">Entrar</button>
+            </form>
+
+            <button id="authForgotBtn" class="auth-forgot-btn" onclick="window.handlePasswordReset()">Esqueci minha senha</button>
+        </div>
+    </div>
+
+      <div id="maxProfileScreen" class="max-screen-wrapper" style="display: none;">
         
         <div id="viewSelectProfiles" class="max-view">
             <div id="editProfilesHeader" class="max-header" style="display: none;">
@@ -293,14 +438,20 @@
 
     <div id="profileMenu" class="profile-menu-overlay" style="display: none;">
         <div class="profile-menu-content">
-            <h3 style="color: #888; font-size: 0.9rem; margin-bottom: 15px; text-transform: uppercase;">Trocar de Perfil</h3>
-            <div id="otherProfilesList" class="other-profiles-list"></div>
+            <div class="profile-menu-user-card">
+                <img id="profileMenuAvatar" src="" alt="Avatar" class="profile-menu-avatar">
+                <div class="profile-menu-user-info">
+                    <span id="profileMenuName" class="profile-menu-name">Usuário</span>
+                    <span id="profileMenuEmail" class="profile-menu-email"></span>
+                </div>
+            </div>
             
             <hr style="border-color: #333; margin: 15px 0;">
             
-            <button class="profile-menu-btn" onclick="goToEditProfiles()">Editar Perfis</button>
+            <button class="profile-menu-btn" onclick="goToEditProfiles()">Editar Meu Perfil</button>
             <button class="profile-menu-btn" onclick="openMyListScreen()">Minha Lista</button>
             <button class="profile-menu-btn" onclick="openWatchedScreen()">✅ Assistidos</button>
+            <button class="profile-menu-btn" onclick="window.logoutUser()" style="color: #E50914; font-weight: 600;">Sair da Conta</button>
             <button class="profile-menu-btn" onclick="closeProfileMenu()" style="color: #888;">Fechar Menu</button>
         </div>
     </div>
